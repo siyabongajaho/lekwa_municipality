@@ -46,13 +46,15 @@ const setT=t=>{document.documentElement.dataset.theme=th=t;try{localStorage.them
 document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>document.querySelectorAll('[data-v]').forEach(x=>{x.className=x==b?'':'alt';$(x.dataset.v).hidden=x!=b}));
 let pos=null;
 $('gps').onclick=()=>{$('gpsmsg').textContent='Finding you…';navigator.geolocation.getCurrentPosition(p=>{pos=p.coords;$('gpsmsg').textContent='Location added'},()=>$('gpsmsg').textContent='Location unavailable. Type the address instead.',{enableHighAccuracy:true,timeout:15000})};
-const shrink=async f=>{const i=await createImageBitmap(f),k=Math.min(1,1000/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*k;c.height=i.height*k;c.getContext('2d').drawImage(i,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.6)};
+const decode=f=>new Promise((ok,no)=>{const i=new Image(),u=URL.createObjectURL(f);i.onload=()=>{URL.revokeObjectURL(u);ok(i)};i.onerror=()=>{URL.revokeObjectURL(u);no(Error('unreadable'))};i.src=u});
+const shrink=async f=>{const i=await decode(f),k=Math.min(1,1000/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*k;c.height=i.height*k;c.getContext('2d').drawImage(i,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.6)};
 $('f').onsubmit=async e=>{e.preventDefault();const btn=e.submitter,d=$('done');if(!pos&&!$('loc').value.trim()){d.textContent='Add your current location or type an address.';return}
 btn.disabled=true;d.textContent='Sending…';
-try{const photos=await Promise.all([...$('pics').files].slice(0,3).map(shrink));
+try{const tried=await Promise.allSettled([...$('pics').files].slice(0,3).map(shrink));
+const photos=tried.filter(t=>t.status=='fulfilled').map(t=>t.value),skipped=tried.length-photos.length;
 const ref=await rpc('submit',{p_category:$('cat').value,p_location:$('loc').value,p_lat:pos?.latitude??null,p_lng:pos?.longitude??null,p_description:$('desc').value,p_phone:$('ph').value,p_photos:photos});
 const msg=`Report ${ref}: ${$('cat').value}\n${$('desc').value}\n${$('loc').value}${pos?`\nhttps://maps.google.com/?q=${pos.latitude},${pos.longitude}`:''}`;
-d.innerHTML=`<p><b>Report received. Your reference is ${esc(ref)}.</b> Save it to track progress.</p><a class="btn" target="_blank" href="https://wa.me/27733135216?text=${encodeURIComponent(msg)}">Also send on WhatsApp</a>`;
+d.innerHTML=`<p><b>Report received. Your reference is ${esc(ref)}.</b> Save it to track progress.</p>${skipped?`<p>${skipped} photo(s) could not be read and were not attached. Please send them on WhatsApp with your reference number.</p>`:''}<a class="btn" target="_blank" href="https://wa.me/27733135216?text=${encodeURIComponent(msg)}">Also send on WhatsApp</a>`;
 $('ref').value=ref;e.target.reset();pos=null;$('gpsmsg').textContent=''}catch(x){d.textContent='Not sent: '+x.message}btn.disabled=false};
 const bar=n=>`<progress max="100" value="${n}"></progress><b>${n}% ${n==100?'resolved':n?'in progress':'received'}</b>`;
 async function track(){if(!$('ref').value)return;try{const [r]=await rpc('track',{p_ref:$('ref').value});$('res').innerHTML=r?`<p>${esc(r.category)} (${esc(r.ref)})</p>${bar(r.progress)}<p>${esc(r.staff_note)}</p><p>Last updated ${new Date(r.updated_at).toLocaleString('en-ZA')}</p>`:'No report has that reference. Check the number and try again.'}catch(x){$('res').textContent=x.message}}
